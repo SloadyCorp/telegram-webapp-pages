@@ -16,6 +16,8 @@
           color: inherit; }
   #summary { margin-top: 18px; font-size: 16px; }
   #error { margin-top: 10px; color: #c00; font-size: 14px; }
+  #confirm { display: none; width: 100%; margin-top: 22px; padding: 14px; font-size: 17px; border: 0; border-radius: 10px;
+             background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
 </style>
 </head>
 <body>
@@ -36,12 +38,14 @@
 <input type="time" id="time">
 <div id="summary"></div>
 <div id="error"></div>
+<button id="confirm" type="button"></button>
 <script>
   const q = new URLSearchParams(location.search);
   const tg = window.Telegram && window.Telegram.WebApp;
   const step = Math.max(1, parseInt(q.get("step") || "1", 10));   // 분 단위. 1 이면 고른 시각 그대로
   const pad = n => String(n).padStart(2, "0");
   const date = document.getElementById("date"), time = document.getElementById("time");
+  const confirm = document.getElementById("confirm");
   document.getElementById("title").textContent = q.get("t") || "날짜와 시각 고르기";
   document.getElementById("desc").textContent = q.get("d") || "";
   time.step = step * 60;
@@ -59,36 +63,31 @@
     const days = "일월화수목금토";
     const error = document.getElementById("error");
     error.textContent = "";
-    if (!v) { document.getElementById("summary").textContent = ""; if (tg) tg.MainButton.hide(); return; }
+    if (!v) { document.getElementById("summary").textContent = ""; confirm.style.display = "none"; return; }
     const d = new Date(v);
     const picked = time.value.slice(0, 5);
     const note = picked !== v.slice(11) ? ` (고른 ${picked} 를 ${step}분 단위로 내림)` : "";
     document.getElementById("summary").textContent = `${d.getMonth() + 1}/${d.getDate()}(${days[d.getDay()]}) ${v.slice(11)}${note}`;
     if (q.get("min") && v < q.get("min")) {
       error.textContent = "고를 수 있는 가장 이른 시각보다 앞입니다";
-      if (tg) tg.MainButton.hide();
+      confirm.style.display = "none";
       return;
     }
-    if (tg && !picking()) { tg.MainButton.setText(`${v.replace("T", " ")} 로 정하기`); tg.MainButton.show(); }
+    confirm.textContent = `${v.replace("T", " ")} 로 정하기`;
+    confirm.style.display = "block";
   }
-  // 칸을 고르는 동안 텔레그램 단추를 고치면 화면이 다시 그려지며 휴대폰 달력이 바로 닫힌다 (2026-12-04 시험에서 달력이
-  // 아예 안 뜨는 것처럼 보였다). 고르는 동안에는 요약 줄만 고치고, 단추는 칸에서 손을 뗀 뒤에 맞춘다
-  function picking() { return document.activeElement === date || document.activeElement === time; }
-  // 휴대폰 달력과 시계 선택기는 고르는 동안 input 신호를 보내지 않고 닫을 때 change 만 보내기도 한다 (2026-12-04
-  // 시험에서 단추 글자가 고른 값을 따라가지 않았다). 세 신호를 모두 받고, 칸에서 손을 뗀 뒤 한 번 더 맞춘다
-  for (const el of [date, time]) {
-    el.addEventListener("input", refresh);
-    el.addEventListener("change", refresh);
-    el.addEventListener("blur", () => setTimeout(refresh, 300));
-  }
-  if (tg && tg.initData !== undefined) {
-    tg.ready();
-    tg.expand();
-    tg.MainButton.onClick(() => {
-      const v = value();
-      if (v) tg.sendData(JSON.stringify({h: q.get("h"), k: q.get("k"), n: q.get("n"), v: v}));
-    });
-  }
+  // 텔레그램 아래 단추(MainButton)는 쓰지 않고 페이지 안의 단추를 쓴다. 고르는 도중에 텔레그램 단추를 고치면 iOS 에서
+  // 휴대폰 달력이 바로 닫혔다 (2026-12-04 시험: 첫 판은 떴고, 포커스가 빠질 때 단추를 고친 판부터 안 떴다)
+  // iOS 는 선택기를 닫은 뒤에도 칸에 포커스를 남기고 신호를 늦게 보내기도 한다 (2026-12-04 시험에서 단추가 처음 값에 머물렀다).
+  // 페이지 안의 글자만 고치므로 0.3초마다 다시 읽어도 선택기를 닫지 않는다
+  let seen = "";
+  for (const el of [date, time]) for (const ev of ["input", "change", "blur"]) el.addEventListener(ev, refresh);
+  setInterval(() => { const now = `${date.value}|${time.value}`; if (now !== seen) { seen = now; refresh(); } }, 300);
+  if (tg) { tg.ready(); tg.expand(); }
+  confirm.addEventListener("click", () => {
+    const v = value();
+    if (v && tg) tg.sendData(JSON.stringify({h: q.get("h"), k: q.get("k"), n: q.get("n"), v: v}));
+  });
   if (!tg || !tg.platform || tg.platform === "unknown") {
     document.getElementById("error").textContent = "텔레그램 안에서 열어야 값을 돌려줄 수 있습니다";
   }
